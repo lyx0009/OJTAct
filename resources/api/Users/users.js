@@ -1,6 +1,6 @@
 import axiosInstance from '../../helpers/axiosInstance';
 
-export const registerAPI = async (data) => {
-    const res = await axiosInstance.post('/register', data);
+export const profileAPI = async () => {
+    const res = await axiosInstance.get('/me');
     return res.data;
 };

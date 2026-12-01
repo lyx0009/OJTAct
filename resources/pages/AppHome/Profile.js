@@ -1,10 +1,35 @@
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { logoutAPI } from '../../api/Login/login';
+import { profileAPI } from '../../api/Users/users';
 
 export default function ProfileScreen({ navigation }) {
+  const { data: profile, isLoading: isLoadingProfile, isError: hasProfileError,} = useQuery({
+    queryKey: ['profile-api'],
+    queryFn: profileAPI,
+    enabled: true,
+    onError: (error) => {
+      console.error('Error fetching profile:', error);
+      Alert.alert('Error', 'Failed to fetch profile. Please try again later.');
+    }
+  });
+  
+  const profileName = typeof profile?.name === 'string' ? profile.name.trim() : '';
+
+  const getInitials = (name) => {
+    const words = name.trim().split(/\s+/).filter(Boolean);
+
+    if (words.length === 0) {
+      return '--';
+    }
+
+    return words
+      .slice(0, 2)
+      .map((word) => word.charAt(0).toUpperCase())
+      .join('');
+  };
   
     const { mutateAsync: logoutFunction } = useMutation({
       mutationKey: ["logout-api"],
@@ -66,16 +91,18 @@ export default function ProfileScreen({ navigation }) {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.avatar}>
-          <Text style={styles.avatarText}>AM</Text>
+          <Text style={styles.avatarText}>{getInitials(profileName)}</Text>
         </View>
         <Text style={styles.eyebrow}>YOUR PROFILE</Text>
-        <Text style={styles.name}>Alex Morgan</Text>
+        <Text style={styles.name}>
+          {profileName || (isLoadingProfile ? 'Loading...' : hasProfileError ? 'Could not load profile' : 'Name unavailable')}
+        </Text>
         <Text style={styles.memberSince}>Member since June 2025</Text>
 
         <View style={styles.details}>
           <View style={styles.detailRow}>
             <Text style={styles.label}>EMAIL</Text>
-            <Text style={styles.value}>alex.morgan@example.com</Text>
+            <Text style={styles.value}>{profile?.email || '—'}</Text>
           </View>
           <View style={styles.divider}></View>
           <View style={styles.detailRow}>
