@@ -1,4 +1,7 @@
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
+import { registerAPI } from '../../api/Users/users';
 
 const colors = {
   cream: '#f7f6f0',
@@ -12,6 +15,41 @@ const colors = {
 };
 
 export default function RegisterScreen({ navigation }) {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+
+  const { mutateAsync: registerFunction, isPending } = useMutation({
+    mutationKey: ['register-api'],
+    mutationFn: (data) => registerAPI(data),
+    onSuccess: (response) => {
+      console.log('Registration successful:', response);
+      navigation.navigate('Login');
+    },
+    onError: (error) => {
+      alert(error.response?.data?.message || 'An error occurred');
+    },
+  });
+
+  const handleRegister = async () => {
+    if (!name || !email || !password || !confirmPassword) {
+      alert('All fields are required.');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      alert('Passwords do not match.');
+      return;
+    }
+
+    try {
+      await registerFunction({ name, email, password });
+    } catch (error) {
+      console.error('Registration failed:', error);
+    }
+  };
+
   return (
     <KeyboardAvoidingView
       style={styles.screen}
@@ -34,6 +72,8 @@ export default function RegisterScreen({ navigation }) {
             style={styles.input}
             placeholder="Alex Morgan"
             placeholderTextColor={colors.placeholder}
+            value={name}
+            onChangeText={setName}
             autoCapitalize="words"
             autoComplete="name"
             accessibilityLabel="Full name"
@@ -45,6 +85,8 @@ export default function RegisterScreen({ navigation }) {
             style={styles.input}
             placeholder="you@example.com"
             placeholderTextColor={colors.placeholder}
+            value={email}
+            onChangeText={setEmail}
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
@@ -58,6 +100,8 @@ export default function RegisterScreen({ navigation }) {
             style={styles.input}
             placeholder="Create a password"
             placeholderTextColor={colors.placeholder}
+            value={password}
+            onChangeText={setPassword}
             secureTextEntry
             autoComplete="new-password"
             accessibilityLabel="Password"
@@ -69,6 +113,8 @@ export default function RegisterScreen({ navigation }) {
             style={styles.input}
             placeholder="Repeat your password"
             placeholderTextColor={colors.placeholder}
+            value={confirmPassword}
+            onChangeText={setConfirmPassword}
             secureTextEntry
             autoComplete="new-password"
             accessibilityLabel="Confirm password"
@@ -77,10 +123,11 @@ export default function RegisterScreen({ navigation }) {
 
           <Pressable
             accessibilityRole="button"
-            onPress={() => navigation.navigate('AppHome')}
+            onPress={handleRegister}
+            disabled={isPending}
             style={({ pressed }) => [
               styles.submitButton,
-              pressed && styles.buttonPressed,
+              (pressed || isPending) && styles.buttonPressed,
             ]}
           >
             <Text style={styles.submitButtonText}>SUBMIT</Text>

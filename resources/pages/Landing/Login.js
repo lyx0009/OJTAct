@@ -1,8 +1,8 @@
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { loginAPI } from './../../api/Login/login';
-
+import AsyncStorage from '@react-native-async-storage/async-storage';
 const colors = {
   background: '#e5ece8',
   cream: '#f7f6f0',
@@ -25,11 +25,24 @@ export default function LoginScreen({ navigation }) {
 
     onSuccess: (response) => {
       console.log('Login successful:', response);
+      if(response?. token){
+        AsyncStorage.setItem('token', response?.token)
+          .then(() => {
+            console.log('Token stored successfully');
+            navigation.getParent()?.reset({
+              index: 0,
+              routes: [{ name: 'AppHome' }],
+            });
+          })
+          .catch((error) => {
+            console.error('Error storing token:', error);
+          });
+      }
     },
     onError: (error) => {
       alert(error.response?.data?.message || 'An error occurred');
     },
-  })
+  });
 
   const handleLogin = () => {
     if (!email || !password) {
@@ -39,6 +52,23 @@ export default function LoginScreen({ navigation }) {
 
     loginFunction({ email, password });
   };
+
+  useEffect(() => {
+    const checkToken = async () => {
+      const token = await AsyncStorage.getItem('token');
+      console.log("Token from AsyncStorage:", token);
+
+      if(token) {
+        navigation.getParent()?.reset({
+              index: 0,
+              routes: [{ name: 'AppHome' }],
+            });
+      }
+    }
+    
+    checkToken();
+  }, []);
+
 
   return (
     <KeyboardAvoidingView
