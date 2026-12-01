@@ -1,7 +1,51 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useMutation } from '@tanstack/react-query';
+import { logoutAPI } from '../../api/Login/login';
 
-export default function ProfileScreen({navigation}) {
+export default function ProfileScreen({ navigation }) {
+  
+    const { mutateAsync: logoutFunction } = useMutation({
+      mutationKey: ["logout-api"],
+      mutationFn: () => logoutAPI(),
+  
+      onSuccess: (response) => {
+          AsyncStorage.removeItem('token')
+            .then(() => {
+              console.log('Token removed successfully');
+
+              navigation.getParent()?.reset({
+                index: 0,
+                routes: [{ name: 'Landing' }],
+              });
+            })
+            .catch((error) => {
+              console.error('Error removing token:', error);
+            });
+      },
+      onError: (error) => {
+        console.log(Object.entries(error));
+        alert(error.response?.data?.message || 'An error occurred');
+        AsyncStorage.removeItem('token')
+            .then(() => {
+              console.log('Token removed successfully');
+
+              navigation.getParent()?.reset({
+                index: 0,
+                routes: [{ name: 'Landing' }],
+              });
+            })
+            .catch((error) => {
+              console.error('Error removing token:', error);
+            });
+      },
+    });
+
+  const handleLogout = async () => {
+    await logoutFunction();
+  };
+
   return (
     <View style={styles.container}>
       <SafeAreaView edges={['top']} style={styles.topSafeArea}>
@@ -58,7 +102,16 @@ export default function ProfileScreen({navigation}) {
           >
             <Text style={styles.backButtonText}>←  BACK TO HOME</Text>
           </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={handleLogout}
+            style={({ pressed }) => [styles.logout, pressed && styles.buttonPressed]}
+          >
+            <Text style={styles.logoutText}>Logout</Text>
+          </Pressable>
         </View>
+
       </SafeAreaView>
     </View>
   );
@@ -202,11 +255,23 @@ const styles = StyleSheet.create({
     backgroundColor: '#f7f6f0',
   },
   bottomBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 20,
     paddingTop: 8,
     paddingBottom: 10,
   },
   backButton: {
+    flex: 1,
+    height: 42,
+    marginRight: 8,
+    borderRadius: 10,
+    backgroundColor: '#193936',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logout: {
+    flex: 1,
     height: 42,
     borderRadius: 10,
     backgroundColor: '#193936',
@@ -214,6 +279,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   backButtonText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  logoutText: {
     color: '#ffffff',
     fontSize: 11,
     fontWeight: '700',

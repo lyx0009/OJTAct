@@ -189,13 +189,6 @@ export default function HomeScreen({navigation}) {
         <View style={styles.bottomBar}>
           <Pressable
             accessibilityRole="button"
-            onPress={() => navigation.navigate('Landing', { screen: 'Login' })}
-            style={({ pressed }) => [styles.backButton, pressed && styles.buttonPressed]}
-          >
-            <Text style={styles.backButtonText}>‹  BACK TO LOGIN</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
             onPress={() => navigation.navigate('Profile')}
             style={({ pressed }) => [styles.profileButton, pressed && styles.buttonPressed]}
           >
@@ -586,26 +579,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  backButton: {
-    flex: 1,
-    height: 38,
-    marginRight: 6,
-    borderWidth: 1,
-    borderColor: '#cbd5d0',
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  backButtonText: {
-    color: '#526b66',
-    fontSize: 11,
-    fontWeight: '600',
-    letterSpacing: 0.6,
-  },
   profileButton: {
     flex: 1,
     height: 38,
-    marginLeft: 0,
     borderRadius: 10,
     backgroundColor: '#193936',
     alignItems: 'center',
