@@ -9,3 +9,8 @@ export const logoutAPI = async () => {
     const res = await axiosInstance.post('/logout');
     return res.data;
 }; 
+
+export const registerAPI = async (data) => {
+    const res = await axiosInstance.post('/register', data);
+    return res.data;
+};

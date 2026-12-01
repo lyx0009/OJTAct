@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useQuery } from '@tanstack/react-query';
+import { profileAPI } from '../../api/Users/users';
+import { postAPI } from '../../api/Post/post';
 
 const stories = [
   { name: 'Your story', initials: '+', color: '#f7f6f0' },
@@ -12,6 +15,37 @@ const stories = [
 
 export default function HomeScreen({navigation}) {
   const [liked, setLiked] = useState(false);
+  const { data: profile } = useQuery({
+    queryKey: ['profile-api'],
+    queryFn: profileAPI,
+  });
+  const {
+    data: postsResponse,
+    isLoading: isLoadingPosts,
+    isError: hasPostsError,
+  } = useQuery({
+    queryKey: ['post-api'],
+    queryFn: postAPI,
+  });
+
+  const profileName = typeof profile?.name === 'string' ? profile.name.trim() : '';
+  const postData = postsResponse?.data ?? postsResponse;
+  const posts = Array.isArray(postData) ? postData : postData ? [postData] : [];
+  const post = posts[0];
+  const postAuthorName = typeof post?.user?.name === 'string' ? post.user.name.trim() : '';
+
+  const getInitials = (name) => {
+    const words = name.trim().split(/\s+/).filter(Boolean);
+
+    if (words.length === 0) {
+      return '--';
+    }
+
+    return words
+      .slice(0, 2)
+      .map((word) => word.charAt(0).toUpperCase())
+      .join('');
+  };
 
   return (
     <View style={styles.container}>
@@ -22,9 +56,7 @@ export default function HomeScreen({navigation}) {
             <View style={styles.logoSage}></View>
           </View>
           <Text style={styles.topTitle}>HOME</Text>
-          <View style={styles.userAvatar}>
-            <Text style={styles.userInitials}>AM</Text>
-          </View>
+          <Text style={styles.avatarText}>{getInitials(profileName)}</Text>
         </View>
       </SafeAreaView>
 
@@ -62,7 +94,7 @@ export default function HomeScreen({navigation}) {
         contentContainerStyle={styles.feedContent}
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.post}>
+        {/* <View style={styles.post}>
           <View style={styles.postHeader}>
             <View style={[styles.avatar, { backgroundColor: '#72998d' }]}>
               <Text style={styles.avatarInitials}>JL</Text>
@@ -127,53 +159,69 @@ export default function HomeScreen({navigation}) {
               <Text style={styles.actionText}>▢  Comment</Text>
             </Pressable>
           </View>
-        </View>
+        </View> */}
 
-        <View style={styles.post}>
-          <View style={styles.postHeader}>
-            <View style={[styles.avatar, { backgroundColor: '#d48a4d' }]}>
-              <Text style={styles.avatarInitials}>NS</Text>
+        {(postsResponse?.data && postsResponse?.data.length > 0) ? (
+           postsResponse?.data.map((post) => (
+            <View style={styles.post}>
+              <View style={styles.postHeader}>
+                <View style={[styles.avatar, { backgroundColor: '#d48a4d' }]}>
+                  <Text style={styles.avatarInitials}>{getInitials(postAuthorName)}</Text>
+                </View>
+                <View style={styles.authorInfo}>
+                  <Text style={styles.authorName}>
+                    {postAuthorName || (isLoadingPosts ? 'Loading...' : hasPostsError ? 'Could not load post' : 'No posts yet')}
+                  </Text>
+                  <Text style={styles.postTime}>48 min · Following</Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="More options for Noah's post"
+                  onPress={() => Alert.alert('Post options', 'More options will be available soon.')}
+                  style={styles.moreButton}
+                >
+                  <Text style={styles.moreText}>•••</Text>
+                </Pressable>
+              </View>
+              <View style={styles.note}>
+                <Text style={styles.noteLabel}>
+                  {post?.title || (isLoadingPosts ? 'Loading post...' : hasPostsError ? 'Could not load post' : 'No post available')}
+                </Text>
+                <Text style={styles.noteQuote}>
+                  {post?.body || (isLoadingPosts ? 'Loading...' : hasPostsError ? 'Unable to load post content.' : 'No post content.')}
+                </Text>
+              </View>
+              <View style={styles.postStats}>
+                <Text style={styles.statsText}>
+                  {post?.likes_count ?? 0} Likes
+                </Text>
+                <Text style={styles.statsText}>
+                  {post?.comments_count ?? 0} Comments
+                </Text>
+              </View>
+              <View style={styles.postActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => Alert.alert('Appreciate', 'You appreciated Noah’s note.')}
+                  style={styles.actionButton}
+                >
+                  <Text style={styles.actionText}>♡  Appreciate</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => Alert.alert('Comments', 'Comments will appear here.')}
+                  style={styles.actionButton}
+                >
+                  <Text style={styles.actionText}>▢  Comment</Text>
+                </Pressable>
+              </View>
             </View>
-            <View style={styles.authorInfo}>
-              <Text style={styles.authorName}>Noah Santos</Text>
-              <Text style={styles.postTime}>48 min · Following</Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="More options for Noah's post"
-              onPress={() => Alert.alert('Post options', 'More options will be available soon.')}
-              style={styles.moreButton}
-            >
-              <Text style={styles.moreText}>•••</Text>
-            </Pressable>
-          </View>
-          <View style={styles.note}>
-            <Text style={styles.noteLabel}>DAILY NOTE</Text>
-            <Text style={styles.noteQuote}>
-              “Make room for the things that make you feel alive.”
-            </Text>
-          </View>
-          <View style={styles.postStats}>
-            <Text style={styles.statsText}>76 appreciations</Text>
-            <Text style={styles.statsText}>8 comments</Text>
-          </View>
-          <View style={styles.postActions}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => Alert.alert('Appreciate', 'You appreciated Noah’s note.')}
-              style={styles.actionButton}
-            >
-              <Text style={styles.actionText}>♡  Appreciate</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => Alert.alert('Comments', 'Comments will appear here.')}
-              style={styles.actionButton}
-            >
-              <Text style={styles.actionText}>▢  Comment</Text>
-            </Pressable>
-          </View>
-        </View>
+           ))
+        ) : (
+          <>
+            <Text style={styles.endTitle}>No posts available</Text>
+          </>
+        )}
 
         <View style={styles.endMessage}>
           <View style={styles.logo}>
