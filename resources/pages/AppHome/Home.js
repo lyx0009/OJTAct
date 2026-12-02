@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { profileAPI } from '../../api/Users/users';
 import { createPostAPI, postAPI } from '../../api/Post/post';
+import { likePostAPI } from '../../api/Likes/likes';
+import { dislikePostAPI } from '../../api/Likes/likes';
 
 const stories = [
   { name: 'Your story', initials: '+', color: '#f7f6f0' },
@@ -14,10 +16,12 @@ const stories = [
 ];
 
 export default function HomeScreen({navigation}) {
-  const [liked, setLiked] = useState(false);
-
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+
+  const [showComments, setShowComments] = useState([]);
+
+  const [likedPosts , setLikedPosts] = useState([]);
 
   const { data: profile } = useQuery({
     queryKey: ['profile-api'],
@@ -47,6 +51,28 @@ export default function HomeScreen({navigation}) {
     },
   });
     
+  const { mutate: likePost } = useMutation({
+    mutationFn: (data) => likePostAPI(data),
+    onSuccess: () => {
+      Alert.alert('Succes', 'Post liked successfully')
+    },
+    onError: (error) => {
+      console.error('Error liking post:', Object.entries(error));
+      Alert.alert('Error', 'Failed to like post. Please try again.')
+    }
+  });
+
+  const { mutate: dislikePost } = useMutation({
+    mutationFn: (data) => dislikePostAPI(data),
+    onSuccess: () => {
+      Alert.alert('Succes', 'disliked post successfully')
+    },
+    onError: (error) => {
+      console.error('Error disliking post:', Object.entries(error));
+      Alert.alert('Error', 'Failed to dislike post. Please try again.')
+    }
+  });
+
   const profileName = typeof profile?.name === 'string' ? profile.name.trim() : '';
 
   const getInitials = (name) => {
@@ -62,12 +88,43 @@ export default function HomeScreen({navigation}) {
       .join('');
   };
 
+  const handleShowComments = (postId) => {
+    if (showComments.includes(postId)) {
+      setShowComments(showComments.filter((id) => id !== postId));
+    } else {
+      setShowComments([...showComments, postId]);
+    }
+  };
+
+  const handleCreatepost = () => {
+    if (!title.trim() || !body.trim()) {
+      Alert.alert('Error', 'Please enter both title and body for the post.');
+      return;
+    }
+
+    createPost({ title, body });
+  };
+
+  const handleLikePost = async (postId) => {
+    if (likedPosts.includes(postId)) {
+      //dislike
+      setLikedPosts(likedPosts.filter((id) => id !== postId))
+      await dislikePost(postId);
+    } else {
+      //like
+      setLikedPosts([...likedPosts, postId]);
+      await likePost(postId);
+    }
+  };
+
   const renderItem = ({ item: post }) => {
     const postAuthorName = typeof post?.user?.name === 'string' ? post.user.name.trim() : '';
 
+    const locallyLiked = likedPosts.includes(post?.id);
+
     return (
       <View style={styles.post}>
-        <View style={styles.postHeader}>
+        <View style={styles.postHeader}>  
           <View style={[styles.avatar, { backgroundColor: '#d48a4d' }]}>
             <Text style={styles.avatarInitials}>{getInitials(postAuthorName)}</Text>
           </View>
@@ -96,39 +153,77 @@ export default function HomeScreen({navigation}) {
         </View>
         <View style={styles.postStats}>
           <Text style={styles.statsText}>
-            {post?.likes_count ?? 0} Likes
+            {(locallyLiked ? 1 : 0) + (post?.likes_count ?? 0)} Likes
           </Text>
-          <Text style={styles.statsText}>
+
+        <Text style={styles.statsText}>
             {post?.comments_count ?? 0} Comments
           </Text>
         </View>
+
         <View style={styles.postActions}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => Alert.alert('Appreciate', 'You appreciated Noah’s note.')}
-            style={styles.actionButton}
-          >
-            <Text style={styles.actionText}>♡  Appreciate</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => Alert.alert('Comments', 'Comments will appear here.')}
-            style={styles.actionButton}
-          >
-            <Text style={styles.actionText}>▢  Comment</Text>
-          </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => handleLikePost (post?.id)}
+              style={styles.actionButton}
+            >
+              <Text 
+              style={[
+                styles.actionText,
+                {color: (likedPosts.includes(post?.id) || post?.is_liked) ? 'red' : 'black'}
+                ]}
+              >
+                ♡  Appreciate
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => handleShowComments (post?.id)}
+              style={styles.actionButton}
+            >
+              <Text style={styles.actionText}>▢  Comment</Text>
+            </Pressable>
         </View>
+
+        {showComments.includes(post?.id) && (
+          <View style={styles.commentSection}>
+            {post?.comments?.length > 0 ? (
+              post?.comments?.map((comment, commentIndex) => (
+                <View key={commentIndex} style={styles.comment}> 
+                  <View style={styles.postHeader}>
+                    <View style={[styles.avatar, { backgroundColor: '#d48a4d' }]}>
+                      <Text style={styles.avatarInitials}>{getInitials(postAuthorName)}</Text>
+                    </View>
+                    <View style={styles.authorInfo}>
+                      <Text style={styles.authorName}>
+                        {postAuthorName || (isLoadingPosts ? 'Loading...' : hasPostsError ? 'Could not load post' : 'No posts yet')}
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="More options for Noah's post"
+                      onPress={() => Alert.alert('Post options', 'More options will be available soon.')}
+                      style={styles.moreButton}
+                    >
+                      <Text style={styles.moreText}>•••</Text>
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.note}>
+                    <Text style={styles.noteQuote}>
+                      {comment?.body || (isLoadingPosts ? 'Loading...' : hasPostsError ? 'Unable to load post content.' : 'No post content.')}
+                    </Text>
+                  </View>
+
+                </View>
+              ))
+            ) : (
+              <Text style={styles.noCommentsText}>No comments yet.</Text>
+            )}
+          </View>
+        )}
       </View>
-    )
-  } 
-
-  const handleCreatepost = async () => {
-    if(!title.trim() || !body.trim()) {
-      Alert.alert('Error', 'Please enter both title and body for the post.');
-      return;
-    } 
-
-    await createPost({ title, body });
+    );
   }
 
   return (
@@ -190,7 +285,7 @@ export default function HomeScreen({navigation}) {
         </View>
         
           <Pressable
-            onPress= {() => handleCreatepost()}
+            onPress={handleCreatepost}
           >
             <Text style={styles.postButtonText}>Post </Text>
 
