@@ -50,9 +50,14 @@ export default function Comments({ visible, onClose, comments = [] }) {
       onRequestClose={onClose}
     >
       <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
-        <View style={styles.handleArea}>
-          <View style={styles.handle} />
-        </View>
+        <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close comments"
+        onPress={onClose}
+        style={styles.handleArea}
+        >
+        <View style={styles.handle} />
+        </Pressable>
 
         <FlatList
           data={comments}
