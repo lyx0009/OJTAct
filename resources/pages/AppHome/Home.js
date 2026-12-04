@@ -1,11 +1,16 @@
 import { useState } from 'react';
-import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { profileAPI } from '../../api/Users/users';
 import { createPostAPI, postAPI } from '../../api/Post/post';
 import { likePostAPI } from '../../api/Likes/likes';
 import { dislikePostAPI } from '../../api/Likes/likes';
+import FontAwesome from '@expo/vector-icons/FontAwesome';
+import Entypo from '@expo/vector-icons/Entypo';
+import CreatePost from './components/modals/CreatePost';
+import Comments from './components/modals/Comments';
+
 
 const stories = [
   { name: 'Your story', initials: '+', color: '#f7f6f0' },
@@ -19,24 +24,50 @@ export default function HomeScreen({navigation}) {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
 
-  const [showComments, setShowComments] = useState([]);
+  const [selectedPostForComments, setSelectedPostForComments] = useState(null);
 
   const [likedPosts , setLikedPosts] = useState([]);
+
+  const [showCreatePostModal, setShowCreatePostModal] = useState(false);
 
   const { data: profile } = useQuery({
     queryKey: ['profile-api'],
     queryFn: profileAPI,
   });
+
+  // const {
+  //   data: postsResponse,
+  //   isLoading: isLoadingPosts,
+  //   isError: hasPostsError,
+  //   refetch: refetchPosts,
+  //   isFetching: isFetchingPosts,
+  // } = useQuery({
+  //   queryKey: ['post-api'],
+  //   queryFn: postAPI,
+  // });
+
   const {
     data: postsResponse,
     isLoading: isLoadingPosts,
     isError: hasPostsError,
     refetch: refetchPosts,
     isFetching: isFetchingPosts,
-  } = useQuery({
-    queryKey: ['post-api'],
-    queryFn: postAPI,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+      queryKey: ["posts"],
+      queryFn: ({ pageParam }) => postAPI(pageParam),
+      initialPageParam: 1,
+      getNextPageParam: (lastPage) =>
+          lastPage.current_page < lastPage.last_page
+              ? lastPage.current_page + 1
+              : undefined,
   });
+
+
+  const posts = postsResponse?.pages.flatMap((page) => page.data) ?? [];
+
 
   const { mutate: createPost } = useMutation({
     mutationFn: createPostAPI,
@@ -44,6 +75,7 @@ export default function HomeScreen({navigation}) {
       refetchPosts();
       setTitle('');
       setBody('');
+      setShowCreatePostModal(false);
     },
     onError: (error) => {
       console.error('Error creating post:', error);
@@ -88,15 +120,7 @@ export default function HomeScreen({navigation}) {
       .join('');
   };
 
-  const handleShowComments = (postId) => {
-    if (showComments.includes(postId)) {
-      setShowComments(showComments.filter((id) => id !== postId));
-    } else {
-      setShowComments([...showComments, postId]);
-    }
-  };
-
-  const handleCreatepost = () => {
+  const handleCreatepost = ({ title, body}) => {
     if (!title.trim() || !body.trim()) {
       Alert.alert('Error', 'Please enter both title and body for the post.');
       return;
@@ -120,6 +144,11 @@ export default function HomeScreen({navigation}) {
   const renderItem = ({ item: post }) => {
     const postAuthorName = typeof post?.user?.name === 'string' ? post.user.name.trim() : '';
 
+    const firstComment = post?.comments?.[0];
+    const commentAuthorName = typeof firstComment?.user?.name === 'string'
+      ? firstComment.user.name.trim()
+      : 'Someone';
+
     const locallyLiked = likedPosts.includes(post?.id);
 
     return (
@@ -137,7 +166,7 @@ export default function HomeScreen({navigation}) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="More options for Noah's post"
-            onPress={() => Alert.alert('Post options', 'More options will be available soon.')}
+            onPress={() => Alert.alert('Edit or delete post', 'Edit or Delete')}
             style={styles.moreButton}
           >
             <Text style={styles.moreText}>•••</Text>
@@ -178,50 +207,53 @@ export default function HomeScreen({navigation}) {
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              onPress={() => handleShowComments (post?.id)}
+              onPress={() => setSelectedPostForComments(post)}
               style={styles.actionButton}
             >
               <Text style={styles.actionText}>▢  Comment</Text>
             </Pressable>
         </View>
 
-        {showComments.includes(post?.id) && (
-          <View style={styles.commentSection}>
-            {post?.comments?.length > 0 ? (
-              post?.comments?.map((comment, commentIndex) => (
-                <View key={commentIndex} style={styles.comment}> 
-                  <View style={styles.postHeader}>
-                    <View style={[styles.avatar, { backgroundColor: '#d48a4d' }]}>
-                      <Text style={styles.avatarInitials}>{getInitials(postAuthorName)}</Text>
-                    </View>
-                    <View style={styles.authorInfo}>
-                      <Text style={styles.authorName}>
-                        {postAuthorName || (isLoadingPosts ? 'Loading...' : hasPostsError ? 'Could not load post' : 'No posts yet')}
-                      </Text>
-                    </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="More options for Noah's post"
-                      onPress={() => Alert.alert('Post options', 'More options will be available soon.')}
-                      style={styles.moreButton}
-                    >
-                      <Text style={styles.moreText}>•••</Text>
-                    </Pressable>
-                  </View>
-
-                  <View style={styles.note}>
-                    <Text style={styles.noteQuote}>
-                      {comment?.body || (isLoadingPosts ? 'Loading...' : hasPostsError ? 'Unable to load post content.' : 'No post content.')}
-                    </Text>
-                  </View>
-
-                </View>
-              ))
-            ) : (
-              <Text style={styles.noCommentsText}>No comments yet.</Text>
-            )}
+        {firstComment && (
+          <View style={styles.commentPreview}>
+            <View style={[styles.avatar, { backgroundColor: '#d48a4d' }]}>
+              <Text style={styles.avatarInitials}>
+                {getInitials(commentAuthorName)}
+              </Text>
+            </View>
+            <View style={styles.commentPreviewContent}>
+              <Text style={styles.commentPreviewName}>{commentAuthorName}</Text>
+              <Text style={styles.commentPreviewBody} numberOfLines={1}>
+                {firstComment.body}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="More options for Noah's post"
+              onPress={() => Alert.alert('Edit comment', 'Delete comment')}
+              style={styles.moreButton}
+            >
+              <Text style={styles.moreText}>•••</Text>
+            </Pressable>
           </View>
         )}
+
+        {!firstComment && (
+          <Text style={styles.noCommentsText}>No comments yet.</Text>
+        )}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Write a comment"
+          onPress={() => setSelectedPostForComments(post)}
+          style={styles.writeCommentButton}
+        >
+          <FontAwesome name="user-circle-o" size={32} color="black" />
+          <View style={styles.writeCommentPill}>
+            <Text style={styles.writeCommentPlaceholder}>Write a comment...</Text>
+          </View>
+        </Pressable>
+
       </View>
     );
   }
@@ -269,7 +301,26 @@ export default function HomeScreen({navigation}) {
       </View>
 
       <View style={styles.createContainer}>
-        <View style={styles.inputContainer}>
+          <FontAwesome name="user-circle-o" size={27} color="black" />
+
+          {/* <TextInput
+          placeholder="Whats on your mind?"
+          style={styles.input}
+          value={title}
+          onChangeText={setTitle}
+          /> */}
+          
+          <TouchableOpacity style={styles.inputButton}
+>           <Text style={styles.inputButtonText}
+              onPress={() => setShowCreatePostModal(true)}
+            >
+              What's on your mind?
+            </Text>
+          </TouchableOpacity>
+
+          <Entypo name="images" size={24} color="black" />
+
+        {/* <View style={styles.inputContainer}>
           <TextInput
             placeholder="Title"
             style={styles.input}
@@ -289,18 +340,45 @@ export default function HomeScreen({navigation}) {
           >
             <Text style={styles.postButtonText}>Post </Text>
 
-          </Pressable>
+          </Pressable> */}
 
       </View>
+
+      {isLoadingPosts ? (
+        <ActivityIndicator size="large" color="#0000ff" />
+      ) : (
+        <FlatList
+          data={posts}
+          renderItem={renderItem}
+          style={styles.feed}
+          contentContainerStyle={styles.feedContent}
+          keyExtractor={(item) => String(item.id)}
+          refreshing={isFetchingPosts}
+          onRefresh={refetchPosts}
+          onEndReached={() => {
+              if (hasNextPage && !isFetchingNextPage) {
+                  fetchNextPage();
+              }
+          }}
+          onEndReachedThreshold={1}
+          ListFooterComponent={
+              isFetchingNextPage
+                  ? <ActivityIndicator />
+                  : null
+          }
+        />
+      )}
+
           
-      <FlatList
+      {/* <FlatList
         data={postsResponse?.data ?? []}
         renderItem={renderItem}
         style={styles.feed}
         contentContainerStyle={styles.feedContent}
         refreshing={isFetchingPosts}
         onRefresh={refetchPosts}
-      />
+        
+      /> */}
 
       <SafeAreaView edges={['bottom']} style={styles.bottomSafeArea}>
         <View style={styles.bottomBar}>
@@ -313,6 +391,20 @@ export default function HomeScreen({navigation}) {
           </Pressable>
         </View>
       </SafeAreaView>
+
+      <CreatePost
+        visible={showCreatePostModal}
+        onClose={() => setShowCreatePostModal(false)}
+        profileName={profileName}
+        onSubmit={handleCreatepost}
+      />
+
+      <Comments
+        visible={selectedPostForComments !== null}
+        onClose={() => setSelectedPostForComments(null)}
+        comments={selectedPostForComments?.comments ?? []}
+      />
+
     </View>
   );
 }
@@ -641,19 +733,55 @@ const styles = StyleSheet.create({
     color: '#526b66',
     fontSize: 11,
   },
+  commentPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  commentPreviewContent: {
+    flex: 1,
+  },
+  commentPreviewName: {
+    color: '#193936',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  commentPreviewBody: {
+    color: '#526b66',
+    fontSize: 12,
+  },
+  noCommentsText: {
+    paddingVertical: 6,
+    color: '#899994',
+    fontSize: 12,
+    textAlign: 'center',
+  },
+  writeCommentButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  writeCommentPill: {
+    flex: 1,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#899994',
+    borderRadius: 22,
+  },
+  writeCommentPlaceholder: {
+    color: '#899994',
+    fontSize: 14,
+  },
   likedText: {
     color: '#bd6b5d',
   },
-  note: {
-    minHeight: 102,
-    marginHorizontal: 10,
-    marginTop: 4,
-    marginBottom: 10,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: '#244c46',
-    justifyContent: 'center',
-  },
+  
   noteLabel: {
     marginBottom: 10,
     color: '#f39b67',
@@ -696,6 +824,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+
+  note: {
+    minHeight: 102,
+    marginHorizontal: 10,
+    marginTop: 4,
+    marginBottom: 10,
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: '#244c46',
+    justifyContent: 'center',
+  },
+  
   profileButton: {
     flex: 1,
     height: 38,
@@ -717,6 +857,7 @@ const styles = StyleSheet.create({
     margin: 15,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
   },
   inputContainer: {
     gap:10,
@@ -725,16 +866,28 @@ const styles = StyleSheet.create({
   },
   input: {
     // height: 40,
-    // flex: 1,
+    flex: 1,
     backgroundColor: 'white',
     borderColor: 'gray',
     borderWidth: 1,
     paddingHorizontal: 10,
-    borderRadius: 10,
+    borderRadius: 20,
   },
   postButtonText: { 
     color: 'blue', 
     fontWeight: 'bold',
     marginRight: 10,
+  },
+  inputButton: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 20,
+    backgroundColor: 'white',
+    padding: 10,
+    paddingLeft: 15,
+    borderColor: 'gray',
+  },
+  inputButtonText: {
+    color: 'gray'
   },
 });

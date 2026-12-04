@@ -1,7 +1,12 @@
 import axiosInstance from '../../helpers/axiosInstance';
 
-export const postAPI = async () => {
-    const res = await axiosInstance.get('/posts');
+export const postAPI = async (page = 1, perPage = 10) => {
+    const res = await axiosInstance.get('/posts', {
+        params: {
+            page,
+            per_page: perPage
+        },
+    });
     return res.data;
 };
 
