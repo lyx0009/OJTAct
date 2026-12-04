@@ -1,0 +1,185 @@
+import { useEffect, useState } from 'react';
+import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+export default function Comments({ visible, onClose, comments = [] }) {
+  const [body, setBody] = useState('');
+
+  useEffect(() => {
+    if (!visible) {
+      setBody('');
+    }
+  }, [visible]);
+
+  const renderComment = ({ item: comment }) => {
+    const authorName = typeof comment?.user?.name === 'string'
+      ? comment.user.name.trim()
+      : 'Someone';
+    const initials = authorName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((word) => word.charAt(0).toUpperCase())
+      .join('') || '--';
+
+    return (
+      <View style={styles.commentRow}>
+        <View style={styles.avatar}>
+          <Text style={styles.avatarText}>{initials}</Text>
+        </View>
+        <View style={styles.commentContent}>
+          <Text style={styles.authorName}>{authorName}</Text>
+          <Text style={styles.commentBody}>{comment?.body}</Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="More options for comment"
+          style={styles.moreButton}
+        >
+          <Text style={styles.moreButtonText}>•••</Text>
+        </Pressable>
+      </View>
+    );
+  };
+
+  return (
+    <Modal
+      animationType="slide"
+      transparent={false}
+      visible={visible}
+      onRequestClose={onClose}
+    >
+      <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
+        <View style={styles.handleArea}>
+          <View style={styles.handle} />
+        </View>
+
+        <FlatList
+          data={comments}
+          renderItem={renderComment}
+          keyExtractor={(comment, index) => String(comment?.id ?? index)}
+          contentContainerStyle={styles.commentsList}
+          ListEmptyComponent={
+            <Text style={styles.emptyMessage}>No comments yet.</Text>
+          }
+        />
+
+        <View style={styles.composer}>
+          <TextInput
+            value={body}
+            onChangeText={setBody}
+            placeholder="Write a comment..."
+            style={styles.input}
+          />
+          <Pressable
+            accessibilityRole="button"
+            style={styles.postButton}
+          >
+            <Text style={styles.postButtonText}>POST</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+  },
+  handleArea: {
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  handle: {
+    width: 54,
+    height: 4,
+    backgroundColor: '#111111',
+  },
+  commentsList: {
+    flexGrow: 1,
+    paddingHorizontal: 14,
+    paddingTop: 16,
+  },
+  commentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
+  avatar: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#d48a4d',
+  },
+  avatarText: {
+    color: '#ffffff',
+    fontSize: 8,
+    fontWeight: '700',
+  },
+  commentContent: {
+    flex: 1,
+  },
+  moreButton: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moreButtonText: {
+    color: '#899994',
+    fontSize: 12,
+    letterSpacing: 2,
+  },
+  authorName: {
+    color: '#193936',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  commentBody: {
+    color: '#193936',
+    fontSize: 12,
+  },
+  emptyMessage: {
+    paddingTop: 18,
+    color: '#899994',
+    fontSize: 13,
+    textAlign: 'center',
+  },
+  composer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 12,
+    marginVertical: 10,
+    padding: 4,
+    borderRadius: 24,
+    backgroundColor: '#e1e5e1',
+  },
+  input: {
+    flex: 1,
+    minHeight: 36,
+    paddingHorizontal: 12,
+    color: '#193936',
+  },
+  postButton: {
+    minWidth: 80,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 20,
+    backgroundColor: '#193936',
+  },
+  postButtonText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+});
