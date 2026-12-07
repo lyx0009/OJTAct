@@ -1,20 +1,57 @@
-import { useEffect, useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import EditModal from './EditModal';
+import EditComment from './EditComment';
 
-export default function Comments({ visible, onClose, comments = [] }) {
+export default function Comments({
+  visible,
+  onClose,
+  comments = [],
+  currentUserId,
+  isPosting = false,
+  onSubmit,
+  onUpdateComment,
+  isUpdatingComment = false,
+  onDeleteComment,
+  isDeletingComment = false,
+}) {
   const [body, setBody] = useState('');
+  const [selectedComment, setSelectedComment] = useState(null);
+  const [selectedCommentForEdit, setSelectedCommentForEdit] = useState(null);
 
-  useEffect(() => {
-    if (!visible) {
-      setBody('');
+  const handleClose = () => {
+    setBody('');
+    setSelectedComment(null);
+    setSelectedCommentForEdit(null);
+    onClose();
+  };
+
+  const handlePost = async () => {
+    const commentBody = body.trim();
+    if (!commentBody || isPosting) {
+      return;
     }
-  }, [visible]);
+
+    try {
+      await onSubmit(commentBody);
+      setBody('');
+    } catch (error) {
+      Alert.alert(
+        'Error',
+        error?.response?.data?.message ?? 'Failed to post comment. Please try again.'
+      );
+    }
+  };
 
   const renderComment = ({ item: comment }) => {
     const authorName = typeof comment?.user?.name === 'string'
       ? comment.user.name.trim()
       : 'Someone';
+    const commentOwnerId = comment?.user_id ?? comment?.user?.id;
+    const isCommentOwner = currentUserId != null
+      && commentOwnerId != null
+      && String(currentUserId) === String(commentOwnerId);
     const initials = authorName
       .split(/\s+/)
       .filter(Boolean)
@@ -31,13 +68,16 @@ export default function Comments({ visible, onClose, comments = [] }) {
           <Text style={styles.authorName}>{authorName}</Text>
           <Text style={styles.commentBody}>{comment?.body}</Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="More options for comment"
-          style={styles.moreButton}
-        >
-          <Text style={styles.moreButtonText}>•••</Text>
-        </Pressable>
+        {isCommentOwner && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="More options for comment"
+            style={styles.moreButton}
+            onPress={() => setSelectedComment(comment)}
+          >
+            <Text style={styles.moreButtonText}>•••</Text>
+          </Pressable>
+        )}
       </View>
     );
   };
@@ -47,13 +87,13 @@ export default function Comments({ visible, onClose, comments = [] }) {
       animationType="slide"
       transparent={false}
       visible={visible}
-      onRequestClose={onClose}
+      onRequestClose={handleClose}
     >
       <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
         <Pressable
         accessibilityRole="button"
         accessibilityLabel="Close comments"
-        onPress={onClose}
+        onPress={handleClose}
         style={styles.handleArea}
         >
         <View style={styles.handle} />
@@ -75,15 +115,38 @@ export default function Comments({ visible, onClose, comments = [] }) {
             onChangeText={setBody}
             placeholder="Write a comment..."
             style={styles.input}
+            editable={!isPosting}
           />
           <Pressable
             accessibilityRole="button"
-            style={styles.postButton}
+            accessibilityState={{ disabled: isPosting || !body.trim() }}
+            disabled={isPosting || !body.trim()}
+            onPress={handlePost}
+            style={[styles.postButton, (isPosting || !body.trim()) && styles.postButtonDisabled]}
           >
-            <Text style={styles.postButtonText}>POST</Text>
+            <Text style={styles.postButtonText}>{isPosting ? 'POSTING...' : 'POST'}</Text>
           </Pressable>
         </View>
       </SafeAreaView>
+      <EditModal
+        visible={visible && selectedComment !== null && selectedCommentForEdit === null}
+        type="comment"
+        target={selectedComment}
+        onEdit={setSelectedCommentForEdit}
+        onDelete={onDeleteComment}
+        isDeleting={isDeletingComment}
+        onClose={() => setSelectedComment(null)}
+      />
+      {visible && selectedCommentForEdit && (
+        <EditComment
+          key={selectedCommentForEdit.id}
+          visible
+          comment={selectedCommentForEdit}
+          isUpdating={isUpdatingComment}
+          onUpdate={(updatedBody) => onUpdateComment(selectedCommentForEdit, updatedBody)}
+          onClose={() => setSelectedCommentForEdit(null)}
+        />
+      )}
     </Modal>
   );
 }
@@ -181,6 +244,9 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     borderRadius: 20,
     backgroundColor: '#193936',
+  },
+  postButtonDisabled: {
+    opacity: 0.6,
   },
   postButtonText: {
     color: '#ffffff',
