@@ -1,15 +1,24 @@
 import { useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { profileAPI } from '../../api/Users/users';
-import { createPostAPI, postAPI } from '../../api/Post/post';
+import { createPostAPI, deletePostAPI, postAPI, updatePostAPI } from '../../api/Post/post';
 import { likePostAPI } from '../../api/Likes/likes';
 import { dislikePostAPI } from '../../api/Likes/likes';
+import {
+  createPostCommentAPI,
+  deleteCommentAPI,
+  getPostCommentsAPI,
+  updateCommentAPI,
+} from '../../api/Comments/comments';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import Entypo from '@expo/vector-icons/Entypo';
 import CreatePost from './components/modals/CreatePost';
 import Comments from './components/modals/Comments';
+import EditModal from './components/modals/EditModal';
+import EditPost from './components/modals/EditPost';
+import EditComment from './components/modals/EditComment';
 
 
 const stories = [
@@ -20,11 +29,38 @@ const stories = [
   { name: 'Sam', initials: 'SO', color: '#829eaa' },
 ];
 
+const getCommentsFromResponse = (response) => {
+  if (Array.isArray(response)) {
+    return response;
+  }
+  if (Array.isArray(response?.comments)) {
+    return response.comments;
+  }
+  if (Array.isArray(response?.data)) {
+    return response.data;
+  }
+  return [];
+};
+
+const getLatestComment = (response) => {
+  const comments = getCommentsFromResponse(response);
+
+  return [...comments].sort(
+    (first, second) =>
+      Date.parse(second?.created_at ?? '') - Date.parse(first?.created_at ?? '')
+  )[0] ?? null;
+};
+
 export default function HomeScreen({navigation}) {
+  const queryClient = useQueryClient();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
 
   const [selectedPostForComments, setSelectedPostForComments] = useState(null);
+  const [selectedPostForEdit, setSelectedPostForEdit] = useState(null);
+  const [selectedCommentForEdit, setSelectedCommentForEdit] = useState(null);
+  const [selectedOptions, setSelectedOptions] = useState(null);
+  const [latestCommentsByPost, setLatestCommentsByPost] = useState({});
 
   const [likedPosts , setLikedPosts] = useState([]);
 
@@ -34,6 +70,12 @@ export default function HomeScreen({navigation}) {
     queryKey: ['profile-api'],
     queryFn: profileAPI,
   });
+
+  const { data: commentsResponse } = useQuery({
+  queryKey: ['post-comments', selectedPostForComments?.id],
+  queryFn: () => getPostCommentsAPI(selectedPostForComments.id),
+  enabled: selectedPostForComments !== null,
+});
 
   // const {
   //   data: postsResponse,
@@ -68,6 +110,16 @@ export default function HomeScreen({navigation}) {
 
   const posts = postsResponse?.pages.flatMap((page) => page.data) ?? [];
 
+  const postCommentsQueries = useQueries({
+    queries: posts.map((post) => ({
+      queryKey: ['post-comments', post.id],
+      queryFn: () => getPostCommentsAPI(post.id),
+      enabled: Number(post.comments_count ?? 0) > 0 || (post.comments?.length ?? 0) > 0,
+    })),
+  });
+  const postCommentsQueryById = new Map(
+    posts.map((post, index) => [String(post.id), postCommentsQueries[index]])
+  );
 
   const { mutate: createPost } = useMutation({
     mutationFn: createPostAPI,
@@ -82,6 +134,230 @@ export default function HomeScreen({navigation}) {
       Alert.alert('Error', 'Failed to create post. Please try again later.');
     },
   });
+
+  const { mutateAsync: updatePost, isPending: isUpdatingPost } = useMutation({
+    mutationFn: ({ postId, title, body }) => updatePostAPI(postId, { title, body }),
+    onSuccess: (_updatedPost, { postId, title, body }) => {
+      queryClient.setQueryData(['posts'], (current) => {
+        if (!current?.pages) {
+          return current;
+        }
+
+        return {
+          ...current,
+          pages: current.pages.map((page) => ({
+            ...page,
+            data: page.data.map((post) =>
+              String(post.id) === String(postId)
+                ? { ...post, title, body }
+                : post
+            ),
+          })),
+        };
+      });
+      setSelectedOptions((current) => {
+        if (
+          current?.type !== 'post'
+          || String(current.item?.id) !== String(postId)
+        ) {
+          return current;
+        }
+
+        return {
+          ...current,
+          item: { ...current.item, title, body },
+        };
+      });
+    },
+    onError: (error) => {
+      console.error('Error updating post:', error);
+    },
+  });
+
+  const { mutateAsync: deletePost, isPending: isDeletingPost } = useMutation({
+    mutationFn: ({ postId }) => deletePostAPI(postId),
+    onSuccess: async (_response, { postId }) => {
+      queryClient.setQueryData(['posts'], (current) => {
+        if (!current?.pages) {
+          return current;
+        }
+
+        return {
+          ...current,
+          pages: current.pages.map((page) => ({
+            ...page,
+            data: page.data.filter((post) => String(post.id) !== String(postId)),
+          })),
+        };
+      });
+      setLatestCommentsByPost((current) => {
+        const next = { ...current };
+        delete next[postId];
+        return next;
+      });
+      await queryClient.invalidateQueries({ queryKey: ['posts'] });
+    },
+    onError: (error) => {
+      console.error('Error deleting post:', error);
+    },
+  });
+
+  const { mutateAsync: createComment, isPending: isPostingComment } = useMutation({
+    mutationFn: ({ postId, body }) => createPostCommentAPI(postId, body),
+    onSuccess: async (comment, { postId }) => {
+      setLatestCommentsByPost((current) => ({
+        ...current,
+        [postId]: comment,
+      }));
+      queryClient.setQueryData(['posts'], (current) => {
+        if (!current?.pages) {
+          return current;
+        }
+
+        return {
+          ...current,
+          pages: current.pages.map((page) => ({
+            ...page,
+            data: page.data.map((post) => {
+              if (String(post.id) !== String(postId)) {
+                return post;
+              }
+
+              return {
+                ...post,
+                comments: [comment],
+                comments_count: Number(post.comments_count ?? post.comments?.length ?? 0) + 1,
+              };
+            }),
+          })),
+        };
+      });
+      await queryClient.invalidateQueries({ queryKey: ['post-comments', postId] });
+    },
+    onError: (error) => {
+      console.error('Error creating comment:', error);
+    },
+  });
+
+  const { mutateAsync: updateComment, isPending: isUpdatingComment } = useMutation({
+    mutationFn: ({ commentId, body }) => updateCommentAPI(commentId, body),
+    onSuccess: async (updatedComment, { commentId, postId, originalComment }) => {
+      const commentWithUser = {
+        ...updatedComment,
+        user: updatedComment.user ?? originalComment?.user,
+      };
+      const targetPostId = postId ?? updatedComment.post_id;
+
+      if (targetPostId == null) {
+        return;
+      }
+
+      setLatestCommentsByPost((current) => {
+        const latestComment = current[targetPostId];
+        if (String(latestComment?.id) !== String(commentId)) {
+          return current;
+        }
+
+        return {
+          ...current,
+          [targetPostId]: commentWithUser,
+        };
+      });
+
+      await queryClient.invalidateQueries({
+        queryKey: ['post-comments', targetPostId],
+      });
+    },
+    onError: (error) => {
+      console.error('Error updating comment:', error);
+    },
+  });
+
+  const { mutateAsync: deleteComment, isPending: isDeletingComment } = useMutation({
+    mutationFn: ({ commentId }) => deleteCommentAPI(commentId),
+    onSuccess: async (_response, { commentId, postId }) => {
+      const commentsQueryKey = ['post-comments', postId];
+      const currentComments = queryClient.getQueryData(commentsQueryKey);
+      let remainingComments = currentComments;
+
+      if (currentComments !== undefined) {
+        const filteredComments = getCommentsFromResponse(currentComments)
+          .filter((comment) => String(comment.id) !== String(commentId));
+
+        if (Array.isArray(currentComments)) {
+          remainingComments = filteredComments;
+        } else if (Array.isArray(currentComments.comments)) {
+          remainingComments = { ...currentComments, comments: filteredComments };
+        } else if (Array.isArray(currentComments.data)) {
+          remainingComments = { ...currentComments, data: filteredComments };
+        }
+
+        queryClient.setQueryData(commentsQueryKey, remainingComments);
+      }
+
+      const latestRemainingComment = getLatestComment(remainingComments);
+      setLatestCommentsByPost((current) => {
+        const latestComment = current[postId];
+        if (String(latestComment?.id) !== String(commentId)) {
+          return current;
+        }
+
+        const next = { ...current };
+        if (latestRemainingComment) {
+          next[postId] = latestRemainingComment;
+        } else {
+          delete next[postId];
+        }
+        return next;
+      });
+
+      queryClient.setQueryData(['posts'], (current) => {
+        if (!current?.pages) {
+          return current;
+        }
+
+        return {
+          ...current,
+          pages: current.pages.map((page) => ({
+            ...page,
+            data: page.data.map((post) => {
+              if (String(post.id) !== String(postId)) {
+                return post;
+              }
+
+              return {
+                ...post,
+                comments: latestRemainingComment ? [latestRemainingComment] : [],
+                comments_count: Math.max(
+                  0,
+                  Number(post.comments_count ?? post.comments?.length ?? 0) - 1
+                ),
+              };
+            }),
+          })),
+        };
+      });
+
+      await queryClient.invalidateQueries({ queryKey: commentsQueryKey });
+    },
+    onError: (error) => {
+      console.error('Error deleting comment:', error);
+    },
+  });
+
+  const handleUpdateComment = (comment, updatedBody) =>
+    updateComment({
+      commentId: comment.id,
+      postId: comment.post_id,
+      body: updatedBody,
+      originalComment: comment,
+    });
+
+  const handleDeleteComment = (comment) =>
+    deleteComment({
+      commentId: comment.id,
+      postId: comment.post_id,
+    });
     
   const { mutate: likePost } = useMutation({
     mutationFn: (data) => likePostAPI(data),
@@ -143,11 +419,28 @@ export default function HomeScreen({navigation}) {
 
   const renderItem = ({ item: post }) => {
     const postAuthorName = typeof post?.user?.name === 'string' ? post.user.name.trim() : '';
+    const postOwnerId = post?.user_id ?? post?.user?.id;
+    const isPostOwner = profile?.id != null
+      && postOwnerId != null
+      && String(profile.id) === String(postOwnerId);
 
-    const firstComment = post?.comments?.[0];
+    const hasLocalLatestComment = Object.prototype.hasOwnProperty.call(
+      latestCommentsByPost,
+      post?.id
+    );
+    const postCommentsQuery = postCommentsQueryById.get(String(post?.id));
+    const firstComment = hasLocalLatestComment
+      ? latestCommentsByPost[post.id]
+      : postCommentsQuery?.isSuccess
+        ? getLatestComment(postCommentsQuery.data)
+        : post?.comments?.[0];
     const commentAuthorName = typeof firstComment?.user?.name === 'string'
       ? firstComment.user.name.trim()
       : 'Someone';
+    const commentOwnerId = firstComment?.user_id ?? firstComment?.user?.id;
+    const isLatestCommentOwner = profile?.id != null
+      && commentOwnerId != null
+      && String(profile.id) === String(commentOwnerId);
 
     const locallyLiked = likedPosts.includes(post?.id);
 
@@ -163,14 +456,16 @@ export default function HomeScreen({navigation}) {
             </Text>
             <Text style={styles.postTime}>48 min · Following</Text>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="More options for Noah's post"
-            onPress={() => Alert.alert('Edit or delete post', 'Edit or Delete')}
-            style={styles.moreButton}
-          >
-            <Text style={styles.moreText}>•••</Text>
-          </Pressable>
+          {isPostOwner && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="More options for post"
+              onPress={() => setSelectedOptions({ type: 'post', item: post })}
+              style={styles.moreButton}
+            >
+              <Text style={styles.moreText}>•••</Text>
+            </Pressable>
+          )}
         </View>
         <View style={styles.note}>
           <Text style={styles.noteLabel}>
@@ -227,14 +522,16 @@ export default function HomeScreen({navigation}) {
                 {firstComment.body}
               </Text>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="More options for Noah's post"
-              onPress={() => Alert.alert('Edit comment', 'Delete comment')}
-              style={styles.moreButton}
-            >
-              <Text style={styles.moreText}>•••</Text>
-            </Pressable>
+            {isLatestCommentOwner && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="More options for comment"
+                onPress={() => setSelectedOptions({ type: 'comment', item: firstComment })}
+                style={styles.moreButton}
+              >
+                <Text style={styles.moreText}>•••</Text>
+              </Pressable>
+            )}
           </View>
         )}
 
@@ -314,7 +611,7 @@ export default function HomeScreen({navigation}) {
 >           <Text style={styles.inputButtonText}
               onPress={() => setShowCreatePostModal(true)}
             >
-              What's on your mind?
+              What&apos;s on your mind?
             </Text>
           </TouchableOpacity>
 
@@ -402,8 +699,67 @@ export default function HomeScreen({navigation}) {
       <Comments
         visible={selectedPostForComments !== null}
         onClose={() => setSelectedPostForComments(null)}
-        comments={selectedPostForComments?.comments ?? []}
+        comments={commentsResponse?.comments ?? []}
+        currentUserId={profile?.id}
+        isPosting={isPostingComment}
+        isUpdatingComment={isUpdatingComment}
+        onUpdateComment={handleUpdateComment}
+        isDeletingComment={isDeletingComment}
+        onDeleteComment={handleDeleteComment}
+        onSubmit={(commentBody) =>
+          createComment({
+            postId: selectedPostForComments.id,
+            body: commentBody,
+          })
+        }
       />
+
+      <EditModal
+        visible={selectedOptions !== null && selectedPostForEdit === null && selectedCommentForEdit === null}
+        type={selectedOptions?.type}
+        target={selectedOptions?.item}
+        onEdit={(item) => {
+          if (selectedOptions?.type === 'post') {
+            setSelectedPostForEdit(item);
+          } else {
+            setSelectedCommentForEdit(item);
+          }
+        }}
+        onDelete={(item) =>
+          selectedOptions?.type === 'post'
+            ? deletePost({ postId: item.id })
+            : handleDeleteComment(item)
+        }
+        isDeleting={selectedOptions?.type === 'post' ? isDeletingPost : isDeletingComment}
+        onClose={() => setSelectedOptions(null)}
+      />
+
+      {selectedPostForEdit && (
+        <EditPost
+          key={selectedPostForEdit.id}
+          visible
+          post={selectedPostForEdit}
+          isSaving={isUpdatingPost}
+          onSave={({ title: updatedTitle, body: updatedBody }) =>
+            updatePost({
+              postId: selectedPostForEdit.id,
+              title: updatedTitle,
+              body: updatedBody,
+            })
+          }
+          onClose={() => setSelectedPostForEdit(null)}
+        />
+      )}
+      {selectedCommentForEdit && (
+        <EditComment
+          key={selectedCommentForEdit.id}
+          visible
+          comment={selectedCommentForEdit}
+          isUpdating={isUpdatingComment}
+          onUpdate={(updatedBody) => handleUpdateComment(selectedCommentForEdit, updatedBody)}
+          onClose={() => setSelectedCommentForEdit(null)}
+        />
+      )}
 
     </View>
   );
